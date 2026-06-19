@@ -89,8 +89,133 @@ function onDt(e: Event) {
       </button>
     </div>
 
+    <!-- Trail Observation Panel -->
+    <div class="space-y-3 border-t border-gray-700 pt-3">
+      <h3 class="text-xs font-semibold text-pink-400 uppercase tracking-wider flex items-center gap-1.5">
+        <span>🔍</span>
+        粒子轨迹观察
+      </h3>
+
+      <button
+        @click="store.toggleTrailMode"
+        class="w-full py-2 rounded text-sm font-medium transition"
+        :class="store.trailMode
+          ? 'bg-pink-600 hover:bg-pink-700 text-white shadow-lg shadow-pink-900/50'
+          : 'bg-gray-700 hover:bg-gray-600 text-gray-200'"
+      >
+        {{ store.trailMode ? '✓ 轨迹观察已开启' : '开启轨迹观察' }}
+      </button>
+
+      <div v-if="store.trailMode" class="space-y-3 bg-gray-900/50 rounded p-3 border border-gray-700">
+        <div>
+          <label class="text-xs text-gray-400 mb-1.5 block">选择方式</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              @click="store.setSelectMode('click')"
+              class="py-1.5 rounded text-xs transition"
+              :class="store.selectMode === 'click'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
+            >
+              🖱️ 点击选择
+            </button>
+            <button
+              @click="store.setSelectMode('box')"
+              class="py-1.5 rounded text-xs transition"
+              :class="store.selectMode === 'box'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
+            >
+              📦 框选
+            </button>
+          </div>
+          <p class="text-xs text-gray-600 mt-1.5">
+            {{ store.selectMode === 'click'
+              ? '左键点击粒子进行追踪，右键取消单个追踪'
+              : '按住左键拖动画框选择区域内的粒子' }}
+          </p>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="flex items-center justify-between text-xs text-gray-400 cursor-pointer">
+            <span>显示速度数值</span>
+            <input
+              type="checkbox"
+              :checked="store.showSpeedInfo"
+              @change="store.showSpeedInfo = !store.showSpeedInfo"
+              class="accent-pink-500 w-4 h-4"
+            />
+          </label>
+          <label class="flex items-center justify-between text-xs text-gray-400 cursor-pointer">
+            <span>显示速度矢量</span>
+            <input
+              type="checkbox"
+              :checked="store.showVelocityVectors"
+              @change="store.showVelocityVectors = !store.showVelocityVectors"
+              class="accent-pink-500 w-4 h-4"
+            />
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            @click="store.clearTrails"
+            :disabled="store.trackedCount === 0"
+            class="py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-200 rounded text-xs transition"
+          >
+            清除轨迹
+          </button>
+          <button
+            @click="store.clearAllTracked"
+            :disabled="store.trackedCount === 0"
+            class="py-1.5 bg-red-700/80 hover:bg-red-700 disabled:opacity-40 text-gray-200 rounded text-xs transition"
+          >
+            清除全部
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tracked Particles Stats -->
+    <div v-if="store.trackedCount > 0" class="space-y-2 border-t border-gray-700 pt-3">
+      <h3 class="text-xs font-semibold text-pink-400 uppercase tracking-wider">
+        追踪粒子统计 ({{ store.trackedCount }})
+      </h3>
+      <div class="space-y-1.5 max-h-36 overflow-auto pr-1">
+        <div
+          v-for="stat in store.trackedStats"
+          :key="stat.index"
+          class="bg-gray-900 rounded p-2 text-xs border-l-4"
+          :style="{ borderLeftColor: stat.color }"
+        >
+          <div class="flex justify-between items-center mb-1">
+            <span class="text-gray-300 font-mono">粒子 #{{ stat.index }}</span>
+            <button
+              @click="store.removeTrackedParticle(stat.index)"
+              class="text-gray-500 hover:text-red-400 transition text-sm leading-none"
+              title="移除追踪"
+            >✕</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1 text-center">
+            <div>
+              <span class="text-gray-500 text-[10px] block">当前</span>
+              <span class="text-blue-400 font-mono">{{ stat.currentSpeed.toFixed(0) }}</span>
+            </div>
+            <div>
+              <span class="text-gray-500 text-[10px] block">平均</span>
+              <span class="text-green-400 font-mono">{{ stat.avgSpeed.toFixed(0) }}</span>
+            </div>
+            <div>
+              <span class="text-gray-500 text-[10px] block">峰值</span>
+              <span class="text-yellow-400 font-mono">{{ stat.maxSpeed.toFixed(0) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Parameters -->
-    <div class="space-y-3">
+    <div class="space-y-3 border-t border-gray-700 pt-3">
       <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">模拟参数</h3>
 
       <div>

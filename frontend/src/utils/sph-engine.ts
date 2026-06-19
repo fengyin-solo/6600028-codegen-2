@@ -1,4 +1,4 @@
-import type { Particle, SimParams, Preset } from '../types'
+import type { Particle, SimParams, Preset, TrackedParticle, TrailPoint } from '../types'
 
 export const DEFAULT_PARAMS: SimParams = {
   gravity: 9.8,
@@ -47,6 +47,14 @@ export const PRESETS: Preset[] = [
   },
 ]
 
+const TRAIL_COLORS = [
+  '#f472b6', '#a78bfa', '#60a5fa', '#34d399', '#fbbf24',
+  '#f87171', '#fb923c', '#22d3ee', '#c084fc', '#4ade80',
+]
+
+const MAX_TRAIL_LENGTH = 200
+const TRAIL_RECORD_INTERVAL = 2
+
 // SPH Kernel constants
 const PI = Math.PI
 
@@ -78,8 +86,10 @@ export class SPHEngine {
   params: SimParams
   width: number
   height: number
+  trackedParticles: TrackedParticle[] = []
   private grid: Map<number, number[]> = new Map()
   private cellSize: number = 0
+  private frameCounter: number = 0
 
   constructor(count: number, width: number, height: number, params?: Partial<SimParams>) {
     this.width = width
@@ -89,8 +99,10 @@ export class SPHEngine {
   }
 
   initParticles(config: 'dam' | 'drop' | 'fountain' | 'wave', count?: number) {
-    const n = count ?? this.particles.length || 800
+    const n = count ?? (this.particles.length || 800)
     this.particles = []
+    this.trackedParticles = []
+    this.frameCounter = 0
 
     switch (config) {
       case 'dam': {
@@ -220,16 +232,152 @@ export class SPHEngine {
     return result
   }
 
+  applyImpulse(x: number, y: number, strength: number) {
+    const radius = 80
+    for (const p of this.particles) {
+      const dx = p.x - x
+      const dy = p.y - y
+      const dist = Math.sqrt(dx * dx + dy * dy)
+      if (dist < radius && dist > 0.1) {
+        const factor = strength * (1 - dist / radius)
+        p.vx += (dx / dist) * factor
+        p.vy += (dy / dist) * factor
+      }
+    }
+  }
+
+  selectParticleAt(x: number, y: number, threshold: number = 12): boolean {
+    let closestIdx = -1
+    let closestDist = Infinity
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i]
+      const dx = p.x - x
+      const dy = p.y - y
+      const dist = Math.sqrt(dx * dx + dy * dy)
+      if (dist < threshold && dist < closestDist) {
+        closestDist = dist
+        closestIdx = i
+      }
+    }
+    if (closestIdx >= 0) {
+      return this.addTrackedParticle(closestIdx)
+    }
+    return false
+  }
+
+  selectParticlesInRect(x1: number, y1: number, x2: number, y2: number): number {
+    const minX = Math.min(x1, x2)
+    const maxX = Math.max(x1, x2)
+    const minY = Math.min(y1, y2)
+    const maxY = Math.max(y1, y2)
+    let added = 0
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i]
+      if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+        if (this.addTrackedParticle(i)) {
+          added++
+        }
+      }
+    }
+    return added
+  }
+
+  private addTrackedParticle(index: number): boolean {
+    if (this.trackedParticles.some(t => t.particleIndex === index)) {
+      return false
+    }
+    if (this.trackedParticles.length >= TRAIL_COLORS.length * 3) {
+      return false
+    }
+    const colorIdx = this.trackedParticles.length % TRAIL_COLORS.length
+    const p = this.particles[index]
+    const point: TrailPoint = {
+      x: p.x,
+      y: p.y,
+      vx: p.vx,
+      vy: p.vy,
+      speed: Math.sqrt(p.vx * p.vx + p.vy * p.vy),
+      timestamp: this.frameCounter,
+    }
+    this.trackedParticles.push({
+      particleIndex: index,
+      trail: [point],
+      color: TRAIL_COLORS[colorIdx],
+    })
+    return true
+  }
+
+  removeTrackedParticle(index: number): boolean {
+    const before = this.trackedParticles.length
+    this.trackedParticles = this.trackedParticles.filter(t => t.particleIndex !== index)
+    return this.trackedParticles.length < before
+  }
+
+  clearTrackedParticles() {
+    this.trackedParticles = []
+  }
+
+  clearTrailsOnly() {
+    for (const t of this.trackedParticles) {
+      const p = this.particles[t.particleIndex]
+      if (p) {
+        t.trail = [{
+          x: p.x,
+          y: p.y,
+          vx: p.vx,
+          vy: p.vy,
+          speed: Math.sqrt(p.vx * p.vx + p.vy * p.vy),
+          timestamp: this.frameCounter,
+        }]
+      }
+    }
+  }
+
+  private recordTrails() {
+    if (this.frameCounter % TRAIL_RECORD_INTERVAL !== 0) return
+    for (const tracked of this.trackedParticles) {
+      const p = this.particles[tracked.particleIndex]
+      if (!p) continue
+      const point: TrailPoint = {
+        x: p.x,
+        y: p.y,
+        vx: p.vx,
+        vy: p.vy,
+        speed: Math.sqrt(p.vx * p.vx + p.vy * p.vy),
+        timestamp: this.frameCounter,
+      }
+      tracked.trail.push(point)
+      if (tracked.trail.length > MAX_TRAIL_LENGTH) {
+        tracked.trail.shift()
+      }
+    }
+  }
+
+  getTrackedStats() {
+    return this.trackedParticles.map(t => {
+      const latest = t.trail[t.trail.length - 1]
+      const speeds = t.trail.map(p => p.speed)
+      const avgSpeed = speeds.length > 0 ? speeds.reduce((a, b) => a + b, 0) / speeds.length : 0
+      const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0
+      return {
+        index: t.particleIndex,
+        color: t.color,
+        currentSpeed: latest ? latest.speed : 0,
+        avgSpeed,
+        maxSpeed,
+        trailLength: t.trail.length,
+      }
+    })
+  }
+
   step() {
     const { gravity, viscosity, restDensity, gasConstant, smoothingRadius, particleMass, dt, damping } = this.params
     const h = smoothingRadius
     const m = particleMass
     const n = this.particles.length
 
-    // Step 1: Build spatial hash grid
     this.buildGrid()
 
-    // Step 2: Compute density for each particle
     for (let i = 0; i < n; i++) {
       const pi = this.particles[i]
       let density = 0
@@ -242,11 +390,9 @@ export class SPHEngine {
         density += m * poly6(r, h)
       }
       pi.density = Math.max(density, restDensity * 0.1)
-      // Step 3: Compute pressure
       pi.pressure = gasConstant * (pi.density - restDensity)
     }
 
-    // Step 4-5: Compute forces (pressure + viscosity)
     for (let i = 0; i < n; i++) {
       const pi = this.particles[i]
       let fpx = 0, fpy = 0
@@ -261,27 +407,22 @@ export class SPHEngine {
         const r = Math.sqrt(dx * dx + dy * dy)
         if (r < 1e-6 || r >= h) continue
 
-        // Direction unit vector
         const nx = dx / r
         const ny = dy / r
 
-        // Pressure force (Spiky gradient)
         const pressureForce = -m * (pi.pressure + pj.pressure) / (2 * pj.density) * spikyGrad(r, h)
         fpx += pressureForce * nx
         fpy += pressureForce * ny
 
-        // Viscosity force (Laplacian)
         const viscForce = viscosity * m / pj.density * viscosityLaplacian(r, h)
         fvx += viscForce * (pj.vx - pi.vx)
         fvy += viscForce * (pj.vy - pi.vy)
       }
 
-      // Step 6: Sum forces + gravity
       pi.fx = fpx + fvx
-      pi.fy = fpy + fvy + pi.density * gravity * 10  // gravity scaled
+      pi.fy = fpy + fvy + pi.density * gravity * 10
     }
 
-    // Step 7: Update velocity + position (Symplectic Euler)
     for (let i = 0; i < n; i++) {
       const p = this.particles[i]
       const ax = p.fx / p.density
@@ -291,7 +432,6 @@ export class SPHEngine {
       p.x += p.vx * dt
       p.y += p.vy * dt
 
-      // Step 8: Boundary collision
       const margin = 5
       if (p.x < margin) {
         p.x = margin
@@ -310,19 +450,8 @@ export class SPHEngine {
         p.vy = -Math.abs(p.vy) * damping
       }
     }
-  }
 
-  applyImpulse(x: number, y: number, strength: number) {
-    const radius = 80
-    for (const p of this.particles) {
-      const dx = p.x - x
-      const dy = p.y - y
-      const dist = Math.sqrt(dx * dx + dy * dy)
-      if (dist < radius && dist > 0.1) {
-        const factor = strength * (1 - dist / radius)
-        p.vx += (dx / dist) * factor
-        p.vy += (dy / dist) * factor
-      }
-    }
+    this.recordTrails()
+    this.frameCounter++
   }
 }

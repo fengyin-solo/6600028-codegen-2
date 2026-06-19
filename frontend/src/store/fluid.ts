@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { SPHEngine, DEFAULT_PARAMS, PRESETS } from '../utils/sph-engine'
-import type { SimParams, Preset, Particle } from '../types'
+import type { SimParams, Preset, Particle, SelectionBox } from '../types'
 
 export const useFluidStore = defineStore('fluid', {
   state: () => ({
@@ -15,6 +15,11 @@ export const useFluidStore = defineStore('fluid', {
     _lastTime: 0,
     _fpsAccum: 0,
     _fpsFrames: 0,
+    trailMode: false,
+    selectMode: 'click' as 'click' | 'box',
+    selectionBox: null as SelectionBox | null,
+    showSpeedInfo: true,
+    showVelocityVectors: false,
   }),
   getters: {
     particleArray: (state) => state.engine?.particles ?? [],
@@ -27,6 +32,8 @@ export const useFluidStore = defineStore('fluid', {
       if (!state.engine || state.engine.particles.length === 0) return 0
       return Math.max(...state.engine.particles.map(p => Math.sqrt(p.vx * p.vx + p.vy * p.vy)))
     },
+    trackedCount: (state) => state.engine?.trackedParticles.length ?? 0,
+    trackedStats: (state) => state.engine?.getTrackedStats() ?? [],
   },
   actions: {
     initSimulation(preset?: Preset) {
@@ -40,6 +47,7 @@ export const useFluidStore = defineStore('fluid', {
       this.engine.initParticles(this.currentPreset.initialConfig, this.particleCount)
       this.frameCount = 0
       this.fps = 0
+      this.selectionBox = null
     },
     start() {
       if (this.isRunning || !this.engine) return
@@ -58,7 +66,6 @@ export const useFluidStore = defineStore('fluid', {
           this._fpsAccum = 0
           this._fpsFrames = 0
         }
-        // Sub-steps for stability
         const subSteps = 3
         for (let s = 0; s < subSteps; s++) {
           this.engine.step()
@@ -95,6 +102,35 @@ export const useFluidStore = defineStore('fluid', {
           this.engine['cellSize'] = value
         }
       }
+    },
+    toggleTrailMode() {
+      this.trailMode = !this.trailMode
+    },
+    setSelectMode(mode: 'click' | 'box') {
+      this.selectMode = mode
+    },
+    selectParticleAt(x: number, y: number): boolean {
+      if (!this.engine) return false
+      return this.engine.selectParticleAt(x, y)
+    },
+    selectParticlesInBox(box: SelectionBox): number {
+      if (!this.engine) return 0
+      return this.engine.selectParticlesInRect(box.startX, box.startY, box.endX, box.endY)
+    },
+    removeTrackedParticle(index: number): boolean {
+      if (!this.engine) return false
+      return this.engine.removeTrackedParticle(index)
+    },
+    clearAllTracked() {
+      if (!this.engine) return
+      this.engine.clearTrackedParticles()
+    },
+    clearTrails() {
+      if (!this.engine) return
+      this.engine.clearTrailsOnly()
+    },
+    setSelectionBox(box: SelectionBox | null) {
+      this.selectionBox = box
     },
   },
 })

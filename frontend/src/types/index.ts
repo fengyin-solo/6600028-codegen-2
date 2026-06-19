@@ -29,3 +29,25 @@ export interface Preset {
   particleCount: number;
   initialConfig: 'dam' | 'drop' | 'fountain' | 'wave';
 }
+
+export interface TrailPoint {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  speed: number;
+  timestamp: number;
+}
+
+export interface TrackedParticle {
+  particleIndex: number;
+  trail: TrailPoint[];
+  color: string;
+}
+
+export interface SelectionBox {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+}
